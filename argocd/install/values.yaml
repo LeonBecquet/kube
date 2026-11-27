@@ -1,0 +1,15 @@
+# Values du chart officiel argo/argo-cd (version figée : 10.20.0)
+global:
+  domain: localhost
+
+configs:
+  cm:
+    # Argo CD interroge Git toutes les 30 s (180 s par défaut)
+    timeout.reconciliation: 30s
+
+# Pas de SSO : on se connecte avec le compte admin local
+dex:
+  enabled: false
+
+notifications:
+  enabled: false
