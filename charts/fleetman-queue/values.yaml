@@ -1,0 +1,42 @@
+replicaCount: 1
+
+image:
+  repository: supinfo4kube/queue
+  tag: "1.1.0"
+
+ports:
+  - name: openwire
+    containerPort: 61616
+  - name: web-console
+    containerPort: 8161
+
+env: []
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+readinessProbe:
+  tcpSocket:
+    port: 61616
+  initialDelaySeconds: 20
+  periodSeconds: 10
+
+livenessProbe:
+  tcpSocket:
+    port: 61616
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  failureThreshold: 6
+
+writableDirs:
+  - name: data
+    mountPath: /opt/activemq/data
+  - name: tmp
+    mountPath: /tmp
+
+nodeSelector: {}
