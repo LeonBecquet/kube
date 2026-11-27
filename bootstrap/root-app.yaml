@@ -1,0 +1,20 @@
+# Application racine (app of apps) : le seul kubectl apply après l'installation d'Argo CD.
+# Elle déploie toutes les Applications du dossier argocd/apps.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/LeonBecquet/kube.git
+    targetRevision: main
+    path: argocd/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
