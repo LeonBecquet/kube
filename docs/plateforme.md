@@ -76,3 +76,22 @@ Chaque vague attend que la précédente soit saine (règle ajoutée dans `argocd
 ## Modifier l'application
 
 Changer `image.tag` dans `charts/<composant>/values.yaml`, commit, push. Argo CD déploie la nouvelle version en moins de 30 secondes, sans aucune commande.
+## Clé privée de Sealed Secrets : sauvegarde et restauration
+
+Le SealedSecret MongoDB ne peut être déchiffré que par la clé privée du contrôleur du cluster
+de référence. Si le cluster est recréé, il faut restaurer cette clé, sinon le secret devient illisible.
+La clé est sauvegardée **hors du dépôt** (poste de Leon + une copie hors ligne), jamais commitée.
+
+Sauvegarde :
+
+~~~bash
+kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml > sealed-secrets-key-backup.yaml
+~~~
+
+Restauration sur un nouveau cluster, après l'installation d'Argo CD et avant le `kubectl apply` de l'Application racine :
+
+~~~bash
+kubectl apply -f sealed-secrets-key-backup.yaml
+# si le contrôleur tourne déjà, le redémarrer pour qu'il charge la clé restaurée
+kubectl delete pod -n kube-system -l app.kubernetes.io/name=sealed-secrets
+~~~
