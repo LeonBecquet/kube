@@ -54,6 +54,3 @@ Les commandes et captures sont dans `docs/preuves/` :
 - les logs du tracker qui découvre le primaire du replica set au démarrage :
 
   ![Logs du tracker connecté au replica set](docs/preuves/mongodb-tracker-replicaset.png)
-- les logs du tracker qui découvre le primaire du replica set au démarrage :
-
-  ![Logs du tracker connecté au replica set](docs/preuves/mongodb-tracker-replicaset.png)
