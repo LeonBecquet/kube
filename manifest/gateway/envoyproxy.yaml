@@ -1,0 +1,13 @@
+# Service d'Envoy en ClusterIP : aucun NodePort ni LoadBalancer,
+# la Gateway reste le seul point d'entrée (accès local par port-forward)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: fleetman-proxy
+  namespace: envoy-gateway-system
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyService:
+        type: ClusterIP
