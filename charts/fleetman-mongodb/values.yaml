@@ -1,0 +1,129 @@
+# 3 membres repartis sur les 3 workers (topologySpreadConstraints de la library) :
+# si un worker tombe, il en reste 2 sur 3, la majorite est conservee et un primaire est reelu.
+replicaCount: 3
+
+image:
+  repository: mongo
+  tag: "8.0.34"
+
+replicaSet:
+  name: rs0
+
+auth:
+  # Identifiant et mot de passe de l'utilisateur root (Secret scelle par Sealed Secrets)
+  secretName: fleetman-mongodb-auth
+  # Cle partagee entre les membres pour s'authentifier entre eux (Secret scelle)
+  keyfileSecretName: fleetman-mongodb-keyfile
+
+ports:
+  - name: mongodb
+    containerPort: 27017
+
+# L'image cree l'utilisateur root au premier demarrage (MONGO_INITDB_ROOT_*).
+# On ne le fait que sur le membre 0 : les membres 1 et 2 doivent demarrer vides,
+# sinon MongoDB refuse de les ajouter au replica set ("has data already").
+# Ils recoivent ensuite l'utilisateur par replication.
+command:
+  - sh
+  - -c
+  - |
+    if [ "${HOSTNAME##*-}" != "0" ]; then
+      unset MONGO_INITDB_ROOT_USERNAME MONGO_INITDB_ROOT_PASSWORD
+    fi
+    exec docker-entrypoint.sh mongod --replSet rs0 --bind_ip_all \
+      --keyFile /etc/mongo-keyfile/keyfile --wiredTigerCacheSizeGB 0.25
+
+env:
+  # mongosh (utilise par l'entrypoint) ecrit dans $HOME : on le place dans /tmp
+  - name: HOME
+    value: /tmp
+  - name: MONGO_INITDB_ROOT_USERNAME
+    valueFrom:
+      secretKeyRef:
+        name: fleetman-mongodb-auth
+        key: username
+  - name: MONGO_INITDB_ROOT_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: fleetman-mongodb-auth
+        key: password
+
+# MongoDB refuse un keyFile lisible par le groupe ou appartenant a un autre utilisateur.
+# Le Secret monte appartient a root : on le recopie dans un emptyDir avec les droits 400.
+initContainers:
+  - name: copie-keyfile
+    image: mongo:8.0.34
+    command:
+      - sh
+      - -c
+      - cp /keyfile-secret/keyfile /etc/mongo-keyfile/keyfile && chmod 400 /etc/mongo-keyfile/keyfile
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+      limits:
+        cpu: 100m
+        memory: 32Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+    volumeMounts:
+      - name: keyfile-secret
+        mountPath: /keyfile-secret
+        readOnly: true
+      - name: keyfile
+        mountPath: /etc/mongo-keyfile
+
+extraVolumes:
+  - name: keyfile-secret
+    secret:
+      secretName: fleetman-mongodb-keyfile
+      defaultMode: 0440
+
+# 512Mi par membre (le cluster de reference n'a que 7,4 Go pour Docker).
+# Le cache WiredTiger est limite a 0,25 Go dans la commande ci-dessus pour tenir dedans.
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+readinessProbe:
+  tcpSocket:
+    port: mongodb
+  initialDelaySeconds: 10
+  periodSeconds: 10
+
+livenessProbe:
+  tcpSocket:
+    port: mongodb
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  failureThreshold: 6
+
+# Rootfs en lecture seule : dossiers inscriptibles en emptyDir
+writableDirs:
+  - name: tmp
+    mountPath: /tmp
+  - name: configdb
+    mountPath: /data/configdb
+  - name: keyfile
+    mountPath: /etc/mongo-keyfile
+
+# Donnees persistantes : un PVC par membre (volumeClaimTemplates)
+persistence:
+  enabled: true
+  size: 1Gi
+  mountPath: /data/db
+
+nodeSelector: {}
+
+# minAvailable 2 : un drain ne peut retirer qu'un membre a la fois, la majorite est toujours gardee
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 2

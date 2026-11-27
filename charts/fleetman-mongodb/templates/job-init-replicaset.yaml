@@ -1,0 +1,90 @@
+{{- /*
+Job qui initialise le replica set une seule fois. Il est idempotent :
+si rs.status() repond, le replica set existe deja et le Job ne fait rien.
+Pour Argo CD c'est un hook PostSync, rejoue a chaque synchronisation.
+*/ -}}
+{{- $fullname := include "fleetman-lib.fullname" . -}}
+{{- $rs := .Values.replicaSet -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $fullname }}-init-replicaset
+  labels:
+    {{- include "fleetman-lib.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mongodb-init
+        app.kubernetes.io/part-of: fleetman
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: init-replicaset
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          env:
+            - name: HOME
+              value: /tmp
+            - name: MONGO_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.secretName }}
+                  key: username
+            - name: MONGO_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.secretName }}
+                  key: password
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              MEMBRES="{{- range $i := until (int .Values.replicaCount) }}{{ $fullname }}-{{ $i }}.{{ $fullname }}-headless:27017 {{ end }}"
+              # 1. Attendre que les 3 membres repondent (ping ne demande pas d'authentification)
+              for m in $MEMBRES; do
+                until mongosh --host "$m" --quiet --eval 'db.adminCommand("ping")' >/dev/null 2>&1; do
+                  echo "attente de $m"; sleep 5
+                done
+              done
+              # 2. Initialiser le replica set depuis le membre 0, seulement s'il ne l'est pas deja
+              mongosh --host {{ $fullname }}-0.{{ $fullname }}-headless:27017 \
+                -u "$MONGO_USER" -p "$MONGO_PASSWORD" --authenticationDatabase admin --quiet --eval '
+                try {
+                  rs.status();
+                  print("replica set deja initialise");
+                } catch (e) {
+                  const membres = "'"$MEMBRES"'".trim().split(" ");
+                  rs.initiate({ _id: "{{ $rs.name }}", members: membres.map((h, i) => ({ _id: i, host: h })) });
+                  print("replica set initialise avec " + membres.length + " membres");
+                }'
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
