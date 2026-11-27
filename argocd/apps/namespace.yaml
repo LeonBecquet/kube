@@ -1,0 +1,24 @@
+# Namespace de l'application avec les labels Pod Security Standards (manifeste de Jean-Baptiste)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fleetman-namespace
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"   # avant le secret et les charts
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/LeonBecquet/kube.git
+    targetRevision: main
+    path: manifest/namespace
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fleetman
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    # Pas de CreateNamespace : le namespace vient du manifeste, avec ses labels PSS
