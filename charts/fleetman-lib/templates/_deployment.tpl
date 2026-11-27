@@ -70,6 +70,14 @@ spec:
         - name: {{ include "fleetman-lib.component" . }}
           image: "{{ $repository }}:{{ $tag }}"
           imagePullPolicy: IfNotPresent
+          {{- with .Values.command }}
+          command:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           {{- with .Values.ports }}
           ports:
             {{- range . }}
@@ -97,7 +105,7 @@ spec:
             capabilities:
               drop:
                 - ALL
-          {{- if or $writableDirs $persistence.enabled }}
+          {{- if or $writableDirs $persistence.enabled .Values.extraVolumeMounts }}
           volumeMounts:
             {{- range $writableDirs }}
             - name: {{ .name }}
@@ -107,8 +115,11 @@ spec:
             - name: persistent-data
               mountPath: {{ required "persistence.mountPath est requis" $persistence.mountPath }}
             {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
-      {{- if or $writableDirs $persistence.enabled }}
+      {{- if or $writableDirs $persistence.enabled .Values.extraVolumes }}
       volumes:
         {{- range $writableDirs }}
         - name: {{ .name }}
@@ -118,6 +129,9 @@ spec:
         - name: persistent-data
           persistentVolumeClaim:
             claimName: {{ $fullname }}-data
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
         {{- end }}
       {{- end }}
 {{- end -}}

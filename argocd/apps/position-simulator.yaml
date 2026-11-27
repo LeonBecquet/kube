@@ -1,0 +1,25 @@
+# Simulateur de positions (chart de Khalil, basé sur fleetman-lib)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fleetman-position-simulator
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"   # après la queue (vague 0)
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/LeonBecquet/kube.git
+    targetRevision: main
+    path: charts/fleetman-position-simulator
+    helm:
+      releaseName: fleetman-position-simulator
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fleetman
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
