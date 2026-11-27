@@ -1,0 +1,43 @@
+replicaCount: 1
+
+image:
+  repository: supinfo4kube/position-simulator
+  tag: "1.1.0"
+
+# le simulateur n'ecoute sur aucun port : aucun Service n'est genere
+ports: []
+
+env:
+  - name: SPRING_PROFILES_ACTIVE
+    value: production-microservice
+  - name: SPRING_ACTIVEMQ_BROKER_URL
+    value: tcp://fleetman-queue:61616
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+# pas de port : sonde exec (le processus principal du conteneur est vivant)
+readinessProbe:
+  exec:
+    command: ["sh", "-c", "kill -0 1"]
+  initialDelaySeconds: 20
+  periodSeconds: 10
+
+livenessProbe:
+  exec:
+    command: ["sh", "-c", "kill -0 1"]
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  failureThreshold: 6
+
+# dossiers ou l'application ecrit (montes en emptyDir) : a verifier au premier demarrage
+writableDirs:
+  - name: tmp
+    mountPath: /tmp
+
+nodeSelector: {}
