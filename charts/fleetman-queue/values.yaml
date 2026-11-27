@@ -35,7 +35,9 @@ livenessProbe:
 
 writableDirs:
   - name: data
-    mountPath: /opt/activemq/data
+    mountPath: /apache-activemq-5.17.3/data
+  - name: activemq-tmp
+    mountPath: /apache-activemq-5.17.3/tmp
   - name: tmp
     mountPath: /tmp
 
