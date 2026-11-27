@@ -5,7 +5,9 @@ metadata:
   name: fleetman-gateway
   namespace: argocd
   annotations:
-    argocd.argoproj.io/sync-wave: "-2"   # après Envoy Gateway (-5) et le namespace (-3)
+    # Après les charts (vague 0) : la HTTPRoute pointe vers fleetman-web-app,
+    # elle n'est saine qu'une fois la web-app déployée
+    argocd.argoproj.io/sync-wave: "5"
   finalizers:
     - resources-finalizer.argocd.argoproj.io
 spec:
