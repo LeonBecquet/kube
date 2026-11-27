@@ -1,0 +1,60 @@
+replicaCount: 2
+
+image:
+  repository: supinfo4kube/web-app
+  tag: "1.1.0"
+
+# Le Service ecoute sur 80 (attendu par la HTTPRoute), nginx sur 8080 (non-root)
+ports:
+  - name: http
+    containerPort: 8080
+    servicePort: 80
+
+env: []
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 200m
+    memory: 128Mi
+
+readinessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+
+livenessProbe:
+  httpGet:
+    path: /
+    port: http
+  initialDelaySeconds: 15
+  periodSeconds: 10
+
+# Le rootfs est en lecture seule : nginx ecrit son pid et ses fichiers temporaires ici
+writableDirs:
+  - name: tmp
+    mountPath: /tmp
+  - name: nginx-cache
+    mountPath: /var/cache/nginx
+
+# nginx.conf vient de la ConfigMap (templates/configmap.yaml).
+# subPath : on remplace uniquement ce fichier, pas tout le dossier /etc/nginx
+extraVolumes:
+  - name: nginx-conf
+    configMap:
+      name: fleetman-web-app-nginx
+extraVolumeMounts:
+  - name: nginx-conf
+    mountPath: /etc/nginx/nginx.conf
+    subPath: nginx.conf
+    readOnly: true
+
+nodeSelector: {}
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
