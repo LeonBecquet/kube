@@ -51,3 +51,6 @@ Les commandes et captures sont dans `docs/preuves/` :
 - arrêt ou drain du worker qui porte le primaire, puis nouvel `rs.status()` avec un nouveau PRIMARY ;
 - la carte qui continue d'afficher les véhicules pendant la panne ;
 - le membre perdu qui revient en SECONDARY quand le nœud est relancé.
+- les logs du tracker qui découvre le primaire du replica set au démarrage :
+
+  ![Logs du tracker connecté au replica set](docs/preuves/mongodb-tracker-replicaset.png)
