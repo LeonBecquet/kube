@@ -15,7 +15,7 @@ spec:
   source:
     repoURL: https://github.com/LeonBecquet/kube.git
     targetRevision: main
-    path: manifest/gateway
+    path: manifests/gateway
   destination:
     server: https://kubernetes.default.svc
     namespace: fleetman
