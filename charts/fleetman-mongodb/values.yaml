@@ -56,7 +56,7 @@ initContainers:
     command:
       - sh
       - -c
-      - cp /keyfile-secret/keyfile /etc/mongo-keyfile/keyfile && chmod 400 /etc/mongo-keyfile/keyfile
+      - rm -f /etc/mongo-keyfile/keyfile && cp /keyfile-secret/keyfile /etc/mongo-keyfile/keyfile && chmod 400 /etc/mongo-keyfile/keyfile
     resources:
       requests:
         cpu: 10m
