@@ -95,3 +95,50 @@ kubectl apply -f sealed-secrets-key-backup.yaml
 # si le contrôleur tourne déjà, le redémarrer pour qu'il charge la clé restaurée
 kubectl delete pod -n kube-system -l app.kubernetes.io/name=sealed-secrets
 ~~~
+## Révoquer la clé Sealed Secrets (clé compromise)
+
+La restauration ci-dessus sert quand on perd le cluster. Si la clé privée a fuité, il faut la révoquer.
+Attention : tous les anciens SealedSecrets restent dans l'historique Git et sont déchiffrables avec la clé
+qui a fuité. Changer la clé ne suffit donc pas, il faut aussi changer les valeurs des secrets.
+
+1. Supprimer la clé compromise, le contrôleur en génère une nouvelle au redémarrage.
+   Les Secrets déjà présents dans le cluster ne sont pas supprimés : l'application continue de tourner.
+
+~~~bash
+kubectl delete secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key
+kubectl rollout restart deployment sealed-secrets-controller -n kube-system
+~~~
+
+2. Récupérer le nouveau certificat public et le committer.
+
+~~~bash
+kubeseal --fetch-cert --controller-name sealed-secrets-controller --controller-namespace kube-system > manifests/secrets/sealed-secrets-cert.pem
+~~~
+
+3. Resceller avec de nouvelles valeurs, sans écrire le Secret en clair sur le disque.
+
+~~~bash
+kubectl create secret generic fleetman-mongodb-auth -n fleetman \
+  --from-literal=username=fleetman --from-literal=password=<NOUVEAU_MOT_DE_PASSE> \
+  --dry-run=client -o yaml \
+  | kubeseal --cert manifests/secrets/sealed-secrets-cert.pem -o yaml > manifests/secrets/fleetman-mongodb-auth.yaml
+~~~
+
+   Même chose pour `fleetman-mongodb-keyfile`, avec un nouveau keyfile (`openssl rand -base64 756`).
+
+4. Appliquer le nouveau mot de passe dans MongoDB : il ne lit le Secret qu'au premier démarrage.
+   En production, `db.changeUserPassword()` avant de pousser le nouveau Secret. Dans notre maquette,
+   suppression des PVC et réinitialisation par le Job PostSync. Pour un nouveau keyfile, les trois
+   membres doivent redémarrer en même temps.
+
+5. Commit et push : Argo CD applique les SealedSecrets, le contrôleur met à jour les Secrets.
+   Redémarrer le tracker pour qu'il relise le mot de passe.
+
+6. Sauvegarder la nouvelle clé hors du dépôt et détruire l'ancienne sauvegarde.
+
+~~~bash
+kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-key -o yaml > sealed-secrets-key-backup.yaml
+~~~
+
+Hors incident, le contrôleur génère déjà une nouvelle clé tous les 30 jours et garde les anciennes
+pour déchiffrer les secrets existants.
