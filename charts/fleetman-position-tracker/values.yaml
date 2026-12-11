@@ -1,0 +1,73 @@
+replicaCount: 2
+
+image:
+  repository: supinfo4kube/position-tracker
+  tag: "1.1.0"
+
+ports:
+  - name: http
+    containerPort: 8080
+
+env:
+  - name: SPRING_PROFILES_ACTIVE
+    value: production-microservice
+  # Remplacent les adresses en .default.svc.cluster.local du profil production
+  - name: SPRING_ACTIVEMQ_BROKER_URL
+    value: tcp://fleetman-queue:61616
+  # Identifiants lus dans le Secret, puis reutilises dans l'URI avec la syntaxe $(VAR)
+  # (Kubernetes remplace $(VAR) par une variable definie plus haut dans la liste)
+  - name: MONGO_USERNAME
+    valueFrom:
+      secretKeyRef:
+        name: fleetman-mongodb-auth
+        key: username
+  - name: MONGO_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: fleetman-mongodb-auth
+        key: password
+  # Replica set : on donne les 3 membres et le nom du replica set, le driver trouve
+  # lui-meme le primaire et bascule si celui-ci tombe. Depuis Spring Boot 2.7, l'URI
+  # est prioritaire sur spring.data.mongodb.host du profil production (ignore).
+  # authSource=admin : l'utilisateur root est cree dans la base admin.
+  - name: SPRING_DATA_MONGODB_URI
+    value: "mongodb://$(MONGO_USERNAME):$(MONGO_PASSWORD)@fleetman-mongodb-0.fleetman-mongodb-headless:27017,fleetman-mongodb-1.fleetman-mongodb-headless:27017,fleetman-mongodb-2.fleetman-mongodb-headless:27017/test?replicaSet=rs0&authSource=admin"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 300Mi
+  limits:
+    cpu: 500m
+    memory: 600Mi
+
+# Readiness sur /vehicles/ : le pod ne recoit du trafic que s'il arrive a lire MongoDB.
+# /vehicles/ relit tout l'historique des positions, la requete s'alourdit avec le temps : timeout large.
+readinessProbe:
+  httpGet:
+    path: /vehicles/
+    port: http
+  initialDelaySeconds: 20
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+# Liveness en TCP : si MongoDB est indisponible, on ne veut pas que Kubernetes
+# redemarre le tracker en boucle (il n'est pas en cause).
+livenessProbe:
+  tcpSocket:
+    port: http
+  initialDelaySeconds: 60
+  periodSeconds: 10
+  failureThreshold: 6
+
+# Tomcat embarque ecrit ses fichiers temporaires dans /tmp
+writableDirs:
+  - name: tmp
+    mountPath: /tmp
+
+nodeSelector: {}
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

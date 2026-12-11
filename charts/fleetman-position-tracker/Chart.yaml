@@ -1,0 +1,10 @@
+apiVersion: v2
+name: fleetman-position-tracker
+description: Position-tracker de Fleetman, consomme la queue et stocke les positions dans MongoDB
+type: application
+version: 0.1.0
+appVersion: "1.1.0"
+dependencies:
+  - name: fleetman-lib
+    version: 0.1.0
+    repository: file://../fleetman-lib

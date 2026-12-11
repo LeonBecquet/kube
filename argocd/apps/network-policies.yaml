@@ -1,0 +1,26 @@
+# NetworkPolicies de l'application (Jean-Baptiste) : deny-all puis flux autorisés.
+# Dernière vague : une règle erronée ne bloque pas le déploiement du reste.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: fleetman-network-policies
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/LeonBecquet/kube.git
+    targetRevision: main
+    path: manifests/network-policies
+    directory:
+      include: '*.yaml'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: fleetman
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
