@@ -36,16 +36,13 @@ pod-security.kubernetes.io/warn=restricted
 ```
 
 **Constat :** les trois modes (`enforce`, `audit`, `warn`) sont en `restricted`,
-avec la version `v1.37` comme les nœuds du cluster. Le label
-`kubernetes.io/metadata.name=fleetman`, ajouté automatiquement par Kubernetes,
-servira de sélecteur dans les NetworkPolicies.
+avec la version `v1.37` comme les nœuds du cluster.
 
 
 ## 2. Un pod non conforme est refusé à l'admission
 
 
-**Objectif :** montrer que `enforce: restricted` bloque un pod sans securityContext,
-et obtenir la liste des champs à imposer dans `fleetman-lib`.
+**Objectif :** montrer que `enforce: restricted` bloque un pod sans securityContext.
 
 ```console
 $ kubectl run test-pss --image=supinfo4kube/queue:1.1.0 -n fleetman --dry-run=server
@@ -56,7 +53,7 @@ Error from server (Forbidden): pods "test-pss" is forbidden: violates PodSecurit
 `allowPrivilegeEscalation`, `capabilities.drop`, `runAsNonRoot`, `seccompProfile`.
 
 
-## 3. Les images tournent en non-root avec un rootfs en lecture seule
+## 3. Les images tournent en non-root avec rootfs en lecture seule
 
 
 **Objectif :** identifier les dossiers écrits par chaque image, puis vérifier que
@@ -120,3 +117,91 @@ Même vérification (diff vide + UID 10001) faite sur les 6 conteneurs ;
 - Différences avec K8s : les tmpfs ont dû être montés en `mode=1777`, alors qu'un
   `emptyDir` est inscriptible par tous par défaut. Un PVC, en revanche, nécessite `fsGroup`.
 
+
+## 4. Le Secret MongoDB est chiffré avec Sealed Secrets
+
+**Objectif :** montrer que les identifiants MongoDB sont dans le dépôt uniquement sous
+forme chiffrée, que le cluster sait les déchiffrer, et qu'aucun secret en clair n'a
+jamais été commité.
+
+**Méthode :**
+1. Le contrôleur Sealed Secrets (chart 2.22.0, namespace `kube-system`) est déployé par
+   Argo CD en vague -4, avant le namespace (-3) et les SealedSecrets (-2).
+2. Le Secret est chiffré avec le certificat public du contrôleur
+   (`manifests/secrets/sealed-secrets-cert.pem`). Le Secret en clair n'est jamais écrit
+   sur le disque : il est généré avec `--dry-run=client` et envoyé directement à `kubeseal`.
+
+   ```bash
+   kubectl create secret generic fleetman-mongodb-auth -n fleetman \
+     --from-literal=username=fleetman --from-literal=password=<MOT_DE_PASSE> \
+     --dry-run=client -o yaml \
+     | kubeseal --cert manifests/secrets/sealed-secrets-cert.pem -o yaml > manifests/secrets/fleetman-mongodb-auth.yaml
+   ```
+
+3. La portée est `strict` (par défaut) : le SealedSecret ne se déchiffre que sous ce nom
+   et dans le namespace `fleetman`.
+4. La clé privée du contrôleur est sauvegardée hors du dépôt (`sealed-secrets-key-backup.yaml`,
+   ignoré par `.gitignore`) pour pouvoir recréer le cluster. La procédure est dans
+   [docs/plateforme.md](../plateforme.md).
+
+### Le contrôleur déchiffre les SealedSecrets
+
+Sorties relevées sur un cluster recréé de zéro, après restauration de la clé et
+synchronisation par Argo CD :
+
+```console
+$ kubectl get pods -n kube-system -l app.kubernetes.io/name=sealed-secrets
+NAME                                        READY   STATUS    RESTARTS   AGE
+sealed-secrets-controller-7b58c5948-67slp   1/1     Running   0          5m17s
+
+$ kubectl get sealedsecret -n fleetman
+NAME                       STATUS   SYNCED   AGE
+fleetman-mongodb-auth               True     5m10s
+fleetman-mongodb-keyfile            True     5m10s
+
+$ kubectl get secret -n fleetman
+NAME                       TYPE     DATA   AGE
+fleetman-mongodb-auth      Opaque   2      5m10s
+fleetman-mongodb-keyfile   Opaque   1      5m10s
+```
+
+Les valeurs des Secrets ne sont volontairement pas affichées (pas de `-o yaml` ni de
+`base64 -d`) : la preuve ne doit pas révéler le mot de passe. Le fonctionnement est
+prouvé indirectement : MongoDB démarre avec ces identifiants, et le tracker s'y connecte.
+
+```console
+$ kubectl logs -n fleetman deploy/fleetman-position-tracker | grep "Monitor thread"
+… INFO 1 --- [-headless:27017] org.mongodb.driver.cluster : Monitor thread successfully connected to server …
+```
+
+### Aucun secret en clair dans l'historique Git
+
+Vérification sur toutes les branches et tout l'historique :
+
+```console
+$ git log --all -p -- manifests/secrets | grep -E "^\+kind:"
++kind: SealedSecret
++kind: SealedSecret
+
+$ git log --all -p -- manifests/secrets | grep -E "^\+ +(password|username|keyfile):" | cut -c1-40
++    password: AgCS6SbxVLTHndCqJ4MR8OUym
++    username: AgAY5ffwXP03M87hT+3XczpWj
++    keyfile: AgCYelkuD/WX+AUM7Jt6HIPUvJ
++    password: AgCPkY5XB8OXBsStSBE6QictZ
++    username: AgCejN0byxApz9x+ft4T9I4YI
+
+$ git log --all -p | grep -cE "^\+kind: Secret$"
+0
+
+$ git log --all --oneline -- "*sealed-secrets-key-backup*" | wc -l
+0
+```
+
+**Constat :**
+- Seuls des `SealedSecret` ont été ajoutés dans `manifests/secrets`, jamais un `Secret`.
+- Toutes les valeurs commitées, y compris l'ancienne version du mot de passe (avant le
+  commit `e0569ab`), commencent par `Ag…` : ce sont des valeurs chiffrées.
+- Aucun `kind: Secret` n'a été ajouté nulle part dans l'historique, et la sauvegarde de la
+  clé privée n'a jamais été commitée.
+- Le token GitHub utilisé par Argo CD est créé à la main dans le cluster (README, étape 5)
+  et n'apparaît pas dans le dépôt.
