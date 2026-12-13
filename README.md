@@ -96,14 +96,18 @@ Du coup un chart de composant contient surtout des values. Si on corrige quelque
 - Helm 4
 - `kubeseal`, seulement si on veut sceller un nouveau secret
  
-## Du cluster vide à l'application déployée
+## Déploiement de l'application
  
-### 1. Cloner le dépôt
+### 1. Décompresser le zip
+ 
+Le zip contient le dépôt (dossier `kube`, avec son historique Git) et la clé privée de Sealed Secrets, à la racine du dossier `kube` :
  
 ```bash
-git clone https://github.com/LeonBecquet/kube.git
+unzip Fleetman-4KUBE.zip
 cd kube
 ```
+ 
+Argo CD ne lit pas les fichiers du zip mais le dépôt GitHub d'origine (<https://github.com/LeonBecquet/kube>). Il faut donc avoir accès à ce dépôt (étape 5).
  
 ### 2. Créer le cluster
  
@@ -113,7 +117,7 @@ kind create cluster --name fleetman --config cluster/kind-config.yaml
  
 ### 3. Restaurer la clé privée de Sealed Secrets
  
-Elle n'est pas dans le dépôt, on la garde de côté. Il faut le faire **avant** que le contrôleur démarre, sinon il crée une nouvelle clé et n'arrive plus à déchiffrer nos secrets :
+Elle est fournie dans le zip, à la racine du dossier `kube`, mais elle n'est pas dans le dépôt Git : le `.gitignore` l'exclut. Il faut la restaurer **avant** que le contrôleur démarre, sinon il crée une nouvelle clé et n'arrive plus à déchiffrer nos secrets :
  
 ```bash
 kubectl apply -f sealed-secrets-key-backup.yaml
@@ -128,7 +132,16 @@ helm install argocd argo/argo-cd --version 10.20.0 -n argocd --create-namespace 
  
 ### 5. Donner accès au dépôt à Argo CD
  
-Le dépôt est privé, donc Argo CD a besoin d'un token GitHub. On a pris un token en lecture seule, limité à ce dépôt, et on le met dans un Secret qui n'est pas commité :
+Le dépôt est privé, donc Argo CD a besoin d'un token GitHub d'un compte qui a accès au dépôt.
+ 
+Pour créer ce token sur GitHub :
+ 
+1. *Settings > Developer settings > Personal access tokens > Tokens (classic) > Generate new token (classic)*.
+2. Donner un nom (par exemple `argocd-fleetman`) et une expiration courte.
+3. Cocher le scope `repo`, puis *Generate token* et copier le token (il ne s'affiche qu'une fois).
+ 
+ 
+On met ensuite le token dans un Secret qui n'est pas commité, avec son nom d'utilisateur GitHub :
  
 ```bash
 kubectl create secret generic repo-kube -n argocd \
